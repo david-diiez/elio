@@ -1,0 +1,126 @@
+{
+    "name": "elio",
+    "displayName": "Elio: code changes explained, step by step",
+    "description": "Understand any code change, step by step: guided tours of your diffs with what changed, why, and what it connects to.",
+    "version": "0.2.0",
+    "publisher": "david-diiez",
+    "private": true,
+    "license": "MIT",
+    "author": "David Díez",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/david-diiez/elio.git"
+    },
+    "homepage": "https://github.com/david-diiez/elio#readme",
+    "bugs": {
+        "url": "https://github.com/david-diiez/elio/issues"
+    },
+    "engines": {
+        "vscode": "^1.90.0"
+    },
+    "categories": [
+        "Other",
+        "Education"
+    ],
+    "main": "./out/extension.js",
+    "activationEvents": [],
+    "capabilities": {
+        "untrustedWorkspaces": {
+            "supported": false,
+            "description": "Elio ejecuta git y Claude sobre el proyecto."
+        },
+        "virtualWorkspaces": false
+    },
+    "contributes": {
+        "viewsContainers": {
+            "activitybar": [
+                {
+                    "id": "elio",
+                    "title": "Elio",
+                    "icon": "media/icon.svg"
+                }
+            ]
+        },
+        "views": {
+            "elio": [
+                {
+                    "type": "webview",
+                    "id": "elio.view",
+                    "name": "Recorrido",
+                    "icon": "media/icon.svg"
+                }
+            ]
+        },
+        "commands": [
+            {
+                "command": "elio.explain",
+                "title": "Explícame estos cambios",
+                "category": "Elio",
+                "icon": "$(mortar-board)"
+            },
+            {
+                "command": "elio.next",
+                "title": "Paso siguiente",
+                "category": "Elio",
+                "enablement": "elio.touring"
+            },
+            {
+                "command": "elio.previous",
+                "title": "Paso anterior",
+                "category": "Elio",
+                "enablement": "elio.touring"
+            },
+            {
+                "command": "elio.close",
+                "title": "Salir del recorrido",
+                "category": "Elio",
+                "enablement": "elio.touring"
+            }
+        ],
+        "menus": {
+            "scm/title": [
+                {
+                    "command": "elio.explain",
+                    "group": "navigation",
+                    "when": "scmProvider == git"
+                }
+            ]
+        },
+        "configuration": {
+            "title": "Elio",
+            "properties": {
+                "elio.claudePath": {
+                    "type": "string",
+                    "default": "",
+                    "scope": "machine",
+                    "description": "Ruta al ejecutable de Claude. Vacío para buscarlo solo."
+                },
+                "elio.model": {
+                    "type": "string",
+                    "default": "claude-sonnet-5-5",
+                    "scope": "machine",
+                    "description": "Modelo que escribe las explicaciones (un identificador como claude-sonnet-5-5, o un alias como opus)."
+                },
+                "elio.useConversation": {
+                    "type": "boolean",
+                    "default": true,
+                    "scope": "machine",
+                    "description": "Buscar el porqué de los cambios en tus conversaciones de Claude Code sobre este proyecto. Los mensajes relevantes se envían a Claude junto con el diff."
+                }
+            }
+        }
+    },
+    "scripts": {
+        "build": "tsc -p .",
+        "watch": "tsc -p . --watch",
+        "test": "npm run build && node --test out/test/*.test.js",
+        "test:vscode": "npm run build && node out/test/runInVsCode.js",
+        "package": "npm run build && vsce package"
+    },
+    "devDependencies": {
+        "@types/node": "^20.0.0",
+        "@types/vscode": "~1.90.0",
+        "@vscode/vsce": "^3.0.0",
+        "typescript": "^5.5.0"
+    }
+}

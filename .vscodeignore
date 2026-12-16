@@ -1,0 +1,10 @@
+**
+!package.json
+!README.md
+!LICENSE
+!media/**
+!out/controller.js
+!out/editor.js
+!out/extension.js
+!out/view.js
+!out/core/*.js
