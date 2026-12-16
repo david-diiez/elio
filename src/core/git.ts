@@ -88,18 +88,19 @@ export async function readAt(repo: string, rev: string, file: string): Promise<s
 export interface CommitInfo {
     sha: string;
     subject: string;
-    when: string;
+    /** Epoch ms. */
+    at: number;
     author: string;
 }
 
 export async function recentCommits(repo: string, count = 40): Promise<CommitInfo[]> {
-    const out = await git(repo, ["log", `-${count}`, "--format=%h%x1f%s%x1f%cr%x1f%an"]);
+    const out = await git(repo, ["log", `-${count}`, "--format=%h%x1f%s%x1f%ct%x1f%an"]);
     return out
         .split("\n")
         .filter(Boolean)
         .map((row) => {
-            const [sha, subject, when, author] = row.split("\x1f");
-            return { sha, subject, when, author };
+            const [sha, subject, at, author] = row.split("\x1f");
+            return { sha, subject, at: Number(at) * 1000, author };
         });
 }
 

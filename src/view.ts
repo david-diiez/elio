@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
-import { Controller } from "./controller";
+import { Controller, ViewState } from "./controller";
+import { TEXT } from "./core/text";
 import { Level, Place, Source } from "./core/types";
 
 type Message =
@@ -21,14 +22,14 @@ export class TutorView implements vscode.WebviewViewProvider {
     resolveWebviewView(view: vscode.WebviewView): void {
         const media = vscode.Uri.joinPath(this.extensionUri, "media");
         view.webview.options = { enableScripts: true, localResourceRoots: [media] };
-        const listener = this.controller.onDidChange((state) => void view.webview.postMessage(state));
+        const listener = this.controller.onDidChange((state) => void this.post(view.webview, state));
         view.onDidDispose(() => listener.dispose());
         view.webview.onDidReceiveMessage((m: Message) => this.handle(m, view.webview));
 
         const nonce = randomBytes(16).toString("hex");
         const file = (name: string) => view.webview.asWebviewUri(vscode.Uri.joinPath(media, name));
         view.webview.html = `<!DOCTYPE html>
-<html lang="es">
+<html>
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.webview.cspSource}; script-src 'nonce-${nonce}';">
@@ -39,13 +40,19 @@ export class TutorView implements vscode.WebviewViewProvider {
 </html>`;
     }
 
+    /** The panel has no texts of its own: they travel with every state. */
+    private post(webview: vscode.Webview, state: ViewState): Thenable<boolean> {
+        const language = this.controller.language;
+        return webview.postMessage({ state, language, text: TEXT[language].panel });
+    }
+
     private async handle(m: Message, webview: vscode.Webview): Promise<void> {
         const c = this.controller;
         switch (m.type) {
             case "ready":
                 // Coming back to the panel keeps the tour where it was.
                 if (c.current.screen === "home") await c.goHome();
-                else await webview.postMessage(c.current);
+                else await this.post(webview, c.current);
                 return;
             case "explain":
                 return c.explain(m.source);

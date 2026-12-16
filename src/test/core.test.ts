@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
@@ -8,6 +8,8 @@ import { NotLoggedInError, parseResponse } from "../core/claude";
 import { findConversation, transcriptDir } from "../core/conversation";
 import { parseDiff, placeOf, selectFiles, untrackedFile } from "../core/diff";
 import { loadChangeSet, readAt } from "../core/git";
+import { systemPrompt } from "../core/prompt";
+import { ElioError, fill, pickLanguage, TEXT } from "../core/text";
 import { buildTour, RawStep, RawTour } from "../core/tour";
 import { ChangeSet } from "../core/types";
 
@@ -97,6 +99,25 @@ test("leaves out secrets and generated files, and fits code before documents", (
         ["src/a.ts"],
     );
     assert.deepEqual(tight.omitted, [{ path: "docs/a.md", reason: "too-big" }]);
+});
+
+test("a comment only backs the steps that include its code", () => {
+    const change = changeOf(DIFF);
+    const tour = buildTour(
+        raw(
+            step({ whySource: "code", whyQuote: "++ new note", why: "Es «claro»" }),
+            step({ whySource: "code", whyQuote: "++ new note", hunks: ["H2"], focus: { hunk: "H2", from: 10, to: 10 } }),
+        ),
+        change,
+        "newcomer",
+        [],
+        "",
+    );
+    assert.deepEqual(
+        tour.steps.map((s) => s.whySource),
+        ["code", "inferred"],
+    );
+    assert.equal(tour.steps[0].why, 'Es "claro"');
 });
 
 test("a reason keeps its source only when the quote is really there", () => {
@@ -207,4 +228,37 @@ test("tells a missing login apart from other failures", () => {
     assert.throws(() => parseResponse('{"is_error":true,"result":"Not logged in · Please run /login"}'), NotLoggedInError);
     assert.throws(() => parseResponse('{"is_error":true,"result":"Overloaded"}'), /Overloaded/);
     assert.throws(() => parseResponse("boom"), /boom/);
+});
+
+test("both languages have the same texts, with the same blanks to fill", () => {
+    const flat = (value: unknown, at = ""): [string, string][] =>
+        typeof value === "string" ? [[at, value]] : Object.entries(value as object).flatMap(([k, v]) => flat(v, `${at}.${k}`));
+    const blanks = (text: unknown) => flat(text).map(([key, value]) => [key, (value.match(/\{\w+\}/g) ?? []).sort()]);
+    assert.deepEqual(blanks(TEXT.es), blanks(TEXT.en));
+    for (const [key, value] of [...flat(TEXT.en), ...flat(TEXT.es)]) assert.ok(value.trim(), key);
+
+    const root = path.resolve(__dirname, "..", "..");
+    const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+    const english = Object.keys(JSON.parse(read("package.nls.json"))).sort();
+    assert.deepEqual(Object.keys(JSON.parse(read("package.nls.es.json"))).sort(), english);
+    const used = new Set([...read("package.json").matchAll(/"%([\w.]+)%"/g)].map((m) => m[1]));
+    assert.deepEqual([...used].sort(), english);
+
+    // The panel is plain JavaScript, so nothing else would notice a misspelled text.
+    const inPanel = new Set([...read("media/main.js").matchAll(/\bt\.(\w+)/g)].map((m) => m[1]));
+    assert.deepEqual([...inPanel].sort(), Object.keys(TEXT.en.panel).sort());
+});
+
+test("the language comes from the setting, or else from the editor", () => {
+    assert.equal(pickLanguage("auto", "es-ES"), "es");
+    assert.equal(pickLanguage("auto", "es"), "es");
+    assert.equal(pickLanguage("auto", "fr"), "en");
+    assert.equal(pickLanguage("es", "en-us"), "es");
+    assert.equal(pickLanguage("en", "es"), "en");
+    assert.equal(fill("{n} of {total}, {other}", { n: 1, total: 2 }), "1 of 2, {other}");
+    const error = new ElioError("failed", { text: "x" });
+    assert.equal(error.message, "Claude could not build the tour: x");
+    assert.equal(error.in("es"), "Claude no ha podido generar el recorrido: x");
+    assert.match(systemPrompt("en"), /plain English/);
+    assert.match(systemPrompt("es"), /Spanish from Spain/);
 });

@@ -69,14 +69,14 @@ export class Spotlight implements vscode.Disposable {
         this.editor = editor;
     }
 
-    async compare(change: ChangeSet, place: Place): Promise<void> {
+    async compare(change: ChangeSet, place: Place, title: string): Promise<void> {
         this.clear();
         const line = new vscode.Range(place.from - 1, 0, place.from - 1, 0);
         await vscode.commands.executeCommand(
             "vscode.diff",
             this.uriFor(change, { path: place.path, side: "old" }),
             this.uriFor(change, { path: place.path, side: "new" }),
-            `${path.posix.basename(place.path)} (antes y después)`,
+            title,
             { viewColumn: vscode.ViewColumn.One, preserveFocus: true, preview: true, selection: line },
         );
     }

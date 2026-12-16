@@ -1,0 +1,13 @@
+{
+    "view": "Tour",
+    "explain": "Explain These Changes",
+    "next": "Next Step",
+    "previous": "Previous Step",
+    "close": "Leave the Tour",
+    "trust": "Elio runs git and Claude on the project.",
+    "language": "Language of the panel and of the explanations. Command names follow the language of the editor.",
+    "language.auto": "Same as the editor, or English if it is not available.",
+    "claudePath": "Path to the Claude executable. Leave it empty to find it automatically.",
+    "model": "Model that writes the explanations (an identifier such as claude-sonnet-5-5, or an alias such as opus).",
+    "useConversation": "Look for the reason behind the changes in your Claude Code conversations about this project. The relevant messages are sent to Claude together with the diff."
+}

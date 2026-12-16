@@ -20,30 +20,15 @@
     // Turns `names` into code without touching HTML.
     const rich = (text) => text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? el("code", {}, part) : part));
 
-    const LEVELS = [
-        ["simple", "Sencillo", "Qué cambia al usarlo, sin código"],
-        ["newcomer", "Nuevo aquí", "Cómo encajan las piezas del proyecto"],
-        ["expert", "Experto", "Contratos, casos límite y riesgos"],
-    ];
-    const WHY = {
-        conversation: "Lo pediste tú",
-        commit: "Lo dice el commit",
-        code: "Lo dice el código",
-        inferred: "Deducido, sin confirmar",
-    };
-    const OMITTED = {
-        secret: "puede contener claves",
-        generated: "generado automáticamente",
-        binary: "no es texto",
-        "too-big": "no cabía",
-        "no-content": "sin cambios de contenido",
-    };
+    /** Texts of the panel in the current language, see src/core/text.ts. @type {any} */
+    let t = {};
+    const fill = (template, values) => template.replace(/\{(\w+)\}/g, (whole, name) => String(values[name] ?? whole));
 
     const baseName = (p) => p.split("/").pop();
     const spot = (p) => `${baseName(p.path)}:${p.from}${p.to > p.from ? `-${p.to}` : ""}`;
 
     function levelPicker(current) {
-        const buttons = LEVELS.map(([id, name, hint]) =>
+        const buttons = Object.entries(t.levels).map(([id, [name, hint]]) =>
             el(
                 "button",
                 {
@@ -55,7 +40,7 @@
                 el("span", {}, hint),
             ),
         );
-        return el("div", { class: "levels", role: "group", "aria-label": "Nivel de detalle" }, buttons);
+        return el("div", { class: "levels", role: "group", "aria-label": t.levelGroup }, buttons);
     }
 
     function choice(title, detail, onclick, disabled = false) {
@@ -64,33 +49,28 @@
 
     function home(state) {
         const h = state.home;
-        if (!h) return [el("p", {}, "Abre una carpeta que esté en un repositorio de git para empezar.")];
+        if (!h) return [el("p", {}, t.noRepo)];
         const explain = (source) => () => send("explain", { source });
-        const files = h.pending === 1 ? "1 fichero" : `${h.pending} ficheros`;
+        const files = fill(h.pending === 1 ? t.oneFile : t.manyFiles, { n: h.pending, repo: h.repoName });
         return [
             state.notice && el("p", { class: "notice", role: "status" }, state.notice),
-            el("h2", {}, "¿Cuánto detalle quieres?"),
+            el("h2", {}, t.howMuch),
             levelPicker(state.level),
-            el("h2", {}, "¿Qué te explico?"),
+            el("h2", {}, t.whatToExplain),
             el(
                 "div",
                 { class: "choices" },
-                choice(
-                    "Lo que aún no está en un commit",
-                    h.pending ? `${files} en ${h.repoName}` : "Ahora mismo no hay nada pendiente",
-                    explain({ kind: "working" }),
-                    !h.pending,
-                ),
-                h.lastCommit &&
-                    choice("El último commit", h.lastCommit.subject, explain({ kind: "commit", sha: h.lastCommit.sha })),
-                h.base && choice("Toda la rama", `${h.branch} frente a ${h.base}`, explain({ kind: "branch", base: h.base })),
-                choice("Otro commit", "Elegir de la lista", () => send("pickCommit")),
+                choice(t.working, h.pending ? files : t.noPending, explain({ kind: "working" }), !h.pending),
+                h.lastCommit && choice(t.lastCommit, h.lastCommit.subject, explain({ kind: "commit", sha: h.lastCommit.sha })),
+                h.base &&
+                    choice(
+                        t.wholeBranch,
+                        fill(t.branchDetail, { branch: h.branch, base: h.base }),
+                        explain({ kind: "branch", base: h.base }),
+                    ),
+                choice(t.otherCommit, t.otherCommitDetail, () => send("pickCommit")),
             ),
-            el(
-                "p",
-                { class: "fine" },
-                "El cambio se envía a Claude con tu cuenta. Los ficheros de claves, como .env, se quedan fuera.",
-            ),
+            el("p", { class: "fine" }, t.privacy),
         ];
     }
 
@@ -106,59 +86,58 @@
                 { class: "wait" },
                 el("div", { class: "bar" }),
                 el("p", {}, el("span", { role: "status" }, state.stage), " ", time),
-                el("p", { class: "fine" }, "Con cambios grandes puede tardar unos minutos. Puedes seguir trabajando."),
+                el("p", { class: "fine" }, t.slow),
             ),
-            el("button", { class: "secondary", onclick: () => send("home") }, "Cancelar"),
+            el("button", { class: "secondary", onclick: () => send("home") }, t.cancel),
         ];
     }
 
     function error(state) {
-        const back = el("button", { class: "link", onclick: () => send("home") }, "Volver");
+        const back = el("button", { class: "link", onclick: () => send("home") }, t.back);
         if (state.kind === "login" && state.signingIn) {
             return [
                 el("div", { class: "wait" }, el("div", { class: "bar" })),
-                el("h1", {}, "Termina en el navegador"),
-                el(
-                    "p",
-                    { role: "status" },
-                    "Acepta el acceso en la página de Claude que se ha abierto. El recorrido seguirá solo en cuanto entres.",
-                ),
-                el("p", { class: "fine" }, "Si no se ha abierto, usa el enlace que sale en la terminal."),
-                el("button", { class: "secondary", onclick: () => send("login") }, "Ver la terminal"),
+                el("h1", {}, t.signingInTitle),
+                el("p", { role: "status" }, t.signingIn),
+                el("p", { class: "fine" }, t.signingInHelp),
+                el("button", { class: "secondary", onclick: () => send("login") }, t.showTerminal),
                 el("div", { class: "row" }, back),
             ];
         }
         if (state.kind === "login") {
             return [
                 state.message && el("p", { class: "notice", role: "status" }, state.message),
-                el("h1", {}, "Falta iniciar sesión en Claude"),
-                el("p", {}, "Elio usa tu cuenta de Claude. Se abrirá el navegador para que aceptes el acceso."),
+                el("h1", {}, t.loginTitle),
+                el("p", {}, t.loginText),
                 el(
                     "div",
                     { class: "row" },
-                    el("button", { class: "primary", onclick: () => send("login") }, "Iniciar sesión"),
-                    el("button", { class: "secondary", onclick: () => send("retry") }, "Reintentar"),
+                    el("button", { class: "primary", onclick: () => send("login") }, t.login),
+                    el("button", { class: "secondary", onclick: () => send("retry") }, t.retry),
                 ),
                 back,
             ];
         }
         const missing = state.kind === "missing";
         return [
-            el("h1", {}, missing ? "No encuentro Claude Code" : "No ha salido bien"),
+            el("h1", {}, missing ? t.missingTitle : t.failedTitle),
             el("p", {}, state.message),
-            missing && el("p", {}, "Instálalo, o indica dónde está en los ajustes."),
+            missing && el("p", {}, t.missingHelp),
             el(
                 "div",
                 { class: "row" },
-                el("button", { class: "primary", onclick: () => send("retry") }, "Reintentar"),
-                missing && el("button", { class: "secondary", onclick: () => send("settings") }, "Abrir ajustes"),
+                el("button", { class: "primary", onclick: () => send("retry") }, t.retry),
+                missing && el("button", { class: "secondary", onclick: () => send("settings") }, t.openSettings),
             ),
             back,
         ];
     }
 
     function progress(state) {
-        const names = [...state.tour.steps.map((s, i) => `Paso ${i + 1}: ${s.title.replaceAll("`", "")}`), "Final"];
+        const names = [
+            ...state.tour.steps.map((s, i) => fill(t.stepName, { n: i + 1, title: s.title.replaceAll("`", "") })),
+            t.endName,
+        ];
         return el(
             "div",
             { class: "dots" },
@@ -187,7 +166,7 @@
         );
         const list = el("ul", { class: "places" }, items);
         if (places.length <= shown) return list;
-        const more = el("button", { class: "link" }, `Ver ${places.length - shown} más`);
+        const more = el("button", { class: "link" }, fill(t.showMore, { n: places.length - shown }));
         more.addEventListener("click", () => {
             items.forEach((li) => li.removeAttribute("hidden"));
             more.remove();
@@ -197,7 +176,7 @@
 
     function connection(c, technical) {
         const place = { path: c.path, side: "new", from: c.line, to: c.line };
-        const name = technical ? `${baseName(c.path)}:${c.line}` : "Ver";
+        const name = technical ? `${baseName(c.path)}:${c.line}` : t.show;
         return el(
             "li",
             {},
@@ -215,7 +194,7 @@
         const also = technical && s.alsoIn.length > 0;
         return [
             index === 0 && el("section", { class: "intro" }, el("h2", {}, rich(tour.title)), el("p", {}, rich(tour.summary))),
-            el("p", { class: "count" }, `Paso ${index + 1} de ${tour.steps.length}`),
+            el("p", { class: "count" }, fill(t.stepCount, { n: index + 1, total: tour.steps.length })),
             el("h1", {}, rich(s.title)),
             technical &&
                 el(
@@ -223,33 +202,33 @@
                     { class: "link where", title: s.focus.path, onclick: () => send("open", { place: s.focus }) },
                     spot(s.focus),
                 ),
-            el("h3", {}, "Qué hace"),
+            el("h3", {}, t.whatTitle),
             el("p", {}, rich(s.what)),
-            el("h3", {}, "Por qué"),
+            el("h3", {}, t.whyTitle),
             el("p", {}, rich(s.why)),
             el(
                 "div",
                 { class: `source ${s.whySource}` },
-                el("span", {}, WHY[s.whySource]),
+                el("span", {}, t.why[s.whySource]),
                 s.whyQuote && el("q", {}, s.whyQuote),
             ),
             s.check &&
                 el(
                     "div",
                     { class: "check" },
-                    el("h3", {}, tour.level === "expert" ? "Ojo con esto" : "Compruébalo"),
+                    el("h3", {}, tour.level === "expert" ? t.checkExpert : t.checkTitle),
                     el("p", {}, rich(s.check)),
                 ),
-            links && el("h3", {}, "Con qué conecta"),
+            links && el("h3", {}, t.connections),
             links &&
                 el(
                     "ul",
                     { class: "links" },
                     s.connections.map((c) => connection(c, technical)),
                 ),
-            also && el("h3", {}, "La misma idea, también en"),
+            also && el("h3", {}, t.alsoIn),
             also && placeList(s.alsoIn),
-            el("button", { class: "secondary wide", onclick: () => send("compare", { place: s.focus }) }, "Ver antes y después"),
+            el("button", { class: "secondary wide", onclick: () => send("compare", { place: s.focus }) }, t.compare),
         ];
     }
 
@@ -257,18 +236,18 @@
         const checks = tour.checks.map((c) =>
             el("li", {}, el("label", {}, el("input", { type: "checkbox" }), el("span", {}, rich(c)))),
         );
-        const omitted = tour.omitted.map((o) => el("li", {}, el("code", {}, o.path), ` ${OMITTED[o.reason]}`));
+        const omitted = tour.omitted.map((o) => el("li", {}, el("code", {}, o.path), ` ${t.omitted[o.reason]}`));
         return [
-            el("h1", {}, "Fin del recorrido"),
-            checks.length > 0 && el("h3", {}, "Antes de darlo por bueno, prueba esto"),
+            el("h1", {}, t.endTitle),
+            checks.length > 0 && el("h3", {}, t.checks),
             checks.length > 0 && el("ul", { class: "todo" }, checks),
-            tour.unexplained.length > 0 && el("h3", {}, "Cambios que el recorrido no ha explicado"),
+            tour.unexplained.length > 0 && el("h3", {}, t.unexplained),
             tour.unexplained.length > 0 && placeList(tour.unexplained),
             omitted.length > 0 &&
-                el("details", {}, el("summary", {}, `Ficheros fuera del recorrido (${omitted.length})`), el("ul", {}, omitted)),
-            el("h3", {}, "Verlo con otro nivel"),
+                el("details", {}, el("summary", {}, fill(t.outside, { n: omitted.length })), el("ul", {}, omitted)),
+            el("h3", {}, t.otherLevel),
             levelPicker(tour.level),
-            el("button", { class: "link again", onclick: () => send("regenerate") }, "Volver a generar este recorrido"),
+            el("button", { class: "link again", onclick: () => send("regenerate") }, t.regenerate),
         ];
     }
 
@@ -276,21 +255,22 @@
         const total = state.tour.steps.length;
         const last = state.index === total;
         return [
-            el("header", {}, el("span", {}, state.from), el("button", { class: "link", onclick: () => send("home") }, "Salir")),
+            el("header", {}, el("span", {}, state.from), el("button", { class: "link", onclick: () => send("home") }, t.leave)),
             progress(state),
             state.stale &&
                 el(
                     "p",
                     { class: "notice", role: "status" },
-                    "Has editado estos ficheros después de generar el recorrido. ",
-                    el("button", { class: "link", onclick: () => send("retry") }, "Actualizar"),
+                    t.stale,
+                    " ",
+                    el("button", { class: "link", onclick: () => send("retry") }, t.refresh),
                 ),
             el("article", {}, last ? closing(state) : step(state)),
             el(
                 "nav",
                 {},
-                el("button", { class: "secondary", disabled: state.index === 0, onclick: () => send("previous") }, "Anterior"),
-                el("button", { class: "primary", onclick: () => send(last ? "home" : "next") }, last ? "Terminar" : "Siguiente"),
+                el("button", { class: "secondary", disabled: state.index === 0, onclick: () => send("previous") }, t.previous),
+                el("button", { class: "primary", onclick: () => send(last ? "home" : "next") }, last ? t.finish : t.next),
             ),
         ];
     }
@@ -298,7 +278,10 @@
     const SCREENS = { home, loading, error, tour };
     let shown = "";
 
-    window.addEventListener("message", ({ data: state }) => {
+    window.addEventListener("message", ({ data }) => {
+        const state = data.state;
+        t = data.text;
+        document.documentElement.lang = data.language;
         clearInterval(clock);
         const inNav = Boolean(document.activeElement?.closest("nav"));
         app.className = state.screen;

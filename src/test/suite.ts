@@ -31,7 +31,8 @@ export async function run(): Promise<void> {
     assert.ok(extension, "extension not found");
     const c = await extension.activate();
     let calls = 0;
-    c.ask = async () => (calls++, answer());
+    let asked = "";
+    c.ask = async (_prompt, options) => (calls++, (asked = options.language), answer());
     // Read through a call so the compiler does not assume it stays the same between lines.
     const now = (): ViewState => c.current;
     const tour = () => {
@@ -39,9 +40,19 @@ export async function run(): Promise<void> {
         return c.current as TourState;
     };
 
+    const setLanguage = (value: string) =>
+        vscode.workspace.getConfiguration("elio").update("language", value, vscode.ConfigurationTarget.Global);
+    await setLanguage("en");
+
+    // A tour asked for while the home page is still loading is not covered by it.
+    const home = c.goHome();
+    await c.explain({ kind: "working" });
+    await home;
+    tour();
+
     // Uncommitted work opens the real file, on the changed line.
     await vscode.commands.executeCommand("elio.explain");
-    assert.equal(tour().from, "Cambios sin commit");
+    assert.equal(tour().from, "Uncommitted changes");
     let editor = vscode.window.activeTextEditor!;
     assert.equal(editor.document.uri.scheme, "file");
     assert.equal(editor.selection.active.line, 19);
@@ -60,6 +71,24 @@ export async function run(): Promise<void> {
     assert.equal(calls, 2);
     assert.equal(tour().tour.level, "expert");
 
+    // Changing the language asks for the tour again in that language, and going back is free.
+    assert.equal(asked, "en");
+    const shows = async (from: string) => {
+        for (let i = 0; i < 100; i++) {
+            const s = now();
+            if (s.screen === "tour" && s.from === from) return;
+            await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.fail(`never showed "${from}": ${JSON.stringify(now())}`);
+    };
+    await setLanguage("es");
+    await shows("Cambios sin commit");
+    assert.equal(asked, "es");
+    assert.equal(calls, 3);
+    await setLanguage("en");
+    await shows("Uncommitted changes");
+    assert.equal(calls, 3);
+
     // Editing one of its files warns that the lines may have moved.
     editor = vscode.window.activeTextEditor!;
     await editor.edit((e) => e.insert(new vscode.Position(0, 0), "// nuevo\n"));
@@ -76,7 +105,7 @@ export async function run(): Promise<void> {
 
     // Without a login it says so, and leaving works.
     c.ask = async () => {
-        throw new NotLoggedInError("x");
+        throw new NotLoggedInError();
     };
     await c.regenerate();
     let state = now();
@@ -101,7 +130,7 @@ export async function run(): Promise<void> {
     // Closing the terminal without logging in says so.
     logged = false;
     c.ask = async () => {
-        throw new NotLoggedInError("x");
+        throw new NotLoggedInError();
     };
     await c.regenerate();
     let terminal: vscode.Terminal | undefined;
@@ -122,7 +151,7 @@ export async function run(): Promise<void> {
     const late = c.regenerate();
     const asking = () => {
         const s = now();
-        return s.screen === "loading" && s.stage === "Preparando el recorrido";
+        return s.screen === "loading" && s.stage === "Preparing the tour";
     };
     while (!asking()) await new Promise((r) => setTimeout(r, 20));
     await c.goHome();

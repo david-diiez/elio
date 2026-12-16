@@ -3,7 +3,7 @@ import { findConversation } from "./conversation";
 import { findUsages } from "./git";
 import { buildPrompt, PROMPT_VERSION, renderDiff } from "./prompt";
 import { buildTour, RawTour } from "./tour";
-import { ChangeSet, Level, Tour } from "./types";
+import { ChangeSet, Language, Level, Tour } from "./types";
 
 export interface Prepared {
     prompt: string;
@@ -21,8 +21,9 @@ export async function prepare(change: ChangeSet, level: Level, useConversation: 
     };
 }
 
-/** Same change, level and model give the same tour, so it is only paid for once. */
-export function tourKey(change: ChangeSet, level: Level, model: string, useConversation: boolean): string {
-    const parts = [PROMPT_VERSION, change.repo, change.commitMessage, renderDiff(change), level, model, useConversation];
+/** Same change, level, language and model give the same tour, so it is only paid for once. */
+export function tourKey(change: ChangeSet, level: Level, language: Language, model: string, useConversation: boolean): string {
+    const { repo, commitMessage } = change;
+    const parts = [PROMPT_VERSION, repo, commitMessage, renderDiff(change), level, language, model, useConversation];
     return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 }

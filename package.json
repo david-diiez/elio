@@ -2,7 +2,7 @@
     "name": "elio",
     "displayName": "Elio: code changes explained, step by step",
     "description": "Understand any code change, step by step: guided tours of your diffs with what changed, why, and what it connects to.",
-    "version": "0.2.0",
+    "version": "0.3.1",
     "publisher": "david-diiez",
     "private": true,
     "license": "MIT",
@@ -18,6 +18,21 @@
     "engines": {
         "vscode": "^1.90.0"
     },
+    "icon": "media/icon.png",
+    "galleryBanner": {
+        "color": "#161a2b",
+        "theme": "dark"
+    },
+    "keywords": [
+        "code review",
+        "diff",
+        "git",
+        "explain code",
+        "onboarding",
+        "walkthrough",
+        "claude",
+        "ai"
+    ],
     "categories": [
         "Other",
         "Education"
@@ -27,7 +42,7 @@
     "capabilities": {
         "untrustedWorkspaces": {
             "supported": false,
-            "description": "Elio ejecuta git y Claude sobre el proyecto."
+            "description": "%trust%"
         },
         "virtualWorkspaces": false
     },
@@ -46,7 +61,7 @@
                 {
                     "type": "webview",
                     "id": "elio.view",
-                    "name": "Recorrido",
+                    "name": "%view%",
                     "icon": "media/icon.svg"
                 }
             ]
@@ -54,25 +69,25 @@
         "commands": [
             {
                 "command": "elio.explain",
-                "title": "Explícame estos cambios",
+                "title": "%explain%",
                 "category": "Elio",
                 "icon": "$(mortar-board)"
             },
             {
                 "command": "elio.next",
-                "title": "Paso siguiente",
+                "title": "%next%",
                 "category": "Elio",
                 "enablement": "elio.touring"
             },
             {
                 "command": "elio.previous",
-                "title": "Paso anterior",
+                "title": "%previous%",
                 "category": "Elio",
                 "enablement": "elio.touring"
             },
             {
                 "command": "elio.close",
-                "title": "Salir del recorrido",
+                "title": "%close%",
                 "category": "Elio",
                 "enablement": "elio.touring"
             }
@@ -89,23 +104,39 @@
         "configuration": {
             "title": "Elio",
             "properties": {
+                "elio.language": {
+                    "type": "string",
+                    "enum": [
+                        "auto",
+                        "en",
+                        "es"
+                    ],
+                    "enumDescriptions": [
+                        "%language.auto%",
+                        "English",
+                        "Español"
+                    ],
+                    "default": "auto",
+                    "scope": "machine",
+                    "description": "%language%"
+                },
                 "elio.claudePath": {
                     "type": "string",
                     "default": "",
                     "scope": "machine",
-                    "description": "Ruta al ejecutable de Claude. Vacío para buscarlo solo."
+                    "description": "%claudePath%"
                 },
                 "elio.model": {
                     "type": "string",
                     "default": "claude-sonnet-5-5",
                     "scope": "machine",
-                    "description": "Modelo que escribe las explicaciones (un identificador como claude-sonnet-5-5, o un alias como opus)."
+                    "description": "%model%"
                 },
                 "elio.useConversation": {
                     "type": "boolean",
                     "default": true,
                     "scope": "machine",
-                    "description": "Buscar el porqué de los cambios en tus conversaciones de Claude Code sobre este proyecto. Los mensajes relevantes se envían a Claude junto con el diff."
+                    "description": "%useConversation%"
                 }
             }
         }

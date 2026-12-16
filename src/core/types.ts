@@ -1,3 +1,6 @@
+/** Language of the panel and of the explanations. */
+export type Language = "en" | "es";
+
 export type Level = "simple" | "newcomer" | "expert";
 
 export type Source = { kind: "working" } | { kind: "commit"; sha: string } | { kind: "branch"; base: string };

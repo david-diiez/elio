@@ -2,19 +2,29 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { SYSTEM_PROMPT, TOUR_SCHEMA } from "./prompt";
+import { systemPrompt, TOUR_SCHEMA } from "./prompt";
+import { ElioError, TEXT } from "./text";
 import { RawTour } from "./tour";
+import { Language } from "./types";
 
-export class NotLoggedInError extends Error {}
-export class ClaudeMissingError extends Error {}
-export class CancelledError extends Error {}
+export class NotLoggedInError extends ElioError {
+    constructor() {
+        super("notLoggedIn");
+    }
+}
+export class ClaudeMissingError extends ElioError {}
+export class CancelledError extends ElioError {
+    constructor() {
+        super("cancelled");
+    }
+}
 
 const TIMEOUT_MS = 8 * 60_000;
 
 export function locateClaude(configured: string): string {
     if (configured) {
         if (existsSync(configured)) return configured;
-        throw new ClaudeMissingError(`No existe ${configured}. Revisa el ajuste elio.claudePath.`);
+        throw new ClaudeMissingError("claudePathMissing", { path: configured });
     }
     const exe = process.platform === "win32" ? "claude.exe" : "claude";
     const dirs = [
@@ -27,7 +37,7 @@ export function locateClaude(configured: string): string {
         .filter(Boolean)
         .map((d) => path.join(d, exe))
         .find((p) => existsSync(p));
-    if (!found) throw new ClaudeMissingError("No encuentro Claude Code en este ordenador.");
+    if (!found) throw new ClaudeMissingError("claudeMissing");
     return found;
 }
 
@@ -62,13 +72,12 @@ export function parseResponse(stdout: string): RawTour {
     try {
         res = JSON.parse(stdout);
     } catch {
-        throw new Error(`Claude ha devuelto algo que no se entiende: ${stdout.trim().slice(0, 300) || "(vacío)"}`);
+        throw new ElioError("unreadable", { text: stdout.trim().slice(0, 300) || "-" });
     }
     if (res.is_error || !res.structured_output) {
-        const text = res.result || res.subtype || "respuesta vacía";
-        if (/not logged in|\/login|invalid api key|oauth token/i.test(text))
-            throw new NotLoggedInError("Claude Code no tiene la sesión iniciada.");
-        throw new Error(`Claude no ha podido generar el recorrido: ${text.slice(0, 300)}`);
+        const text = res.result || res.subtype || TEXT.en.errors.empty;
+        if (/not logged in|\/login|invalid api key|oauth token/i.test(text)) throw new NotLoggedInError();
+        throw new ElioError("failed", { text: text.slice(0, 300) });
     }
     return res.structured_output;
 }
@@ -76,7 +85,7 @@ export function parseResponse(stdout: string): RawTour {
 /** Asks Claude for the tour. It gets no tools and runs in an empty folder, so it only sees the prompt. */
 export function askClaude(
     prompt: string,
-    options: { claudePath: string; model: string; signal?: AbortSignal },
+    options: { claudePath: string; model: string; language: Language; signal?: AbortSignal },
 ): Promise<RawTour> {
     const cwd = path.join(os.tmpdir(), "elio");
     mkdirSync(cwd, { recursive: true });
@@ -94,7 +103,7 @@ export function askClaude(
         "--output-format",
         "json",
         "--system-prompt",
-        SYSTEM_PROMPT,
+        systemPrompt(options.language),
         "--json-schema",
         JSON.stringify(TOUR_SCHEMA),
     ];
@@ -104,11 +113,11 @@ export function askClaude(
         let stderr = "";
         const timer = setTimeout(() => {
             child.kill();
-            reject(new Error("Claude ha tardado demasiado. Prueba con un cambio más pequeño."));
+            reject(new ElioError("timeout"));
         }, TIMEOUT_MS);
         const cancel = () => {
             child.kill();
-            reject(new CancelledError("Cancelado"));
+            reject(new CancelledError());
         };
         if (options.signal?.aborted) cancel();
         options.signal?.addEventListener("abort", cancel, { once: true });

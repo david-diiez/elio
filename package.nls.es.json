@@ -1,0 +1,13 @@
+{
+    "view": "Recorrido",
+    "explain": "Explícame estos cambios",
+    "next": "Paso siguiente",
+    "previous": "Paso anterior",
+    "close": "Salir del recorrido",
+    "trust": "Elio ejecuta git y Claude sobre el proyecto.",
+    "language": "Idioma del panel y de las explicaciones. Los nombres de los comandos siguen el idioma del editor.",
+    "language.auto": "El mismo que el editor, o inglés si no está disponible.",
+    "claudePath": "Ruta al ejecutable de Claude. Vacío para buscarlo solo.",
+    "model": "Modelo que escribe las explicaciones (un identificador como claude-sonnet-5-5, o un alias como opus).",
+    "useConversation": "Buscar el porqué de los cambios en tus conversaciones de Claude Code sobre este proyecto. Los mensajes relevantes se envían a Claude junto con el diff."
+}

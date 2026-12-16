@@ -4,7 +4,8 @@ import * as vscode from "vscode";
 import { askClaude, CancelledError, ClaudeMissingError, isLoggedIn, locateClaude, NotLoggedInError } from "./core/claude";
 import { prepare, tourKey } from "./core/explain";
 import { CommitInfo, findRepo, git, loadChangeSet, recentCommits } from "./core/git";
-import { ChangeSet, Level, Place, Source, Tour } from "./core/types";
+import { ElioError, fill, pickLanguage, Text, TEXT } from "./core/text";
+import { ChangeSet, Language, Level, Place, Source, Tour } from "./core/types";
 import { Spotlight } from "./editor";
 
 export interface Home {
@@ -25,6 +26,14 @@ export type ViewState =
 
 const LEVEL_KEY = "level";
 
+function ago(at: number, language: Language): string {
+    const minutes = Math.round((at - Date.now()) / 60_000);
+    const format = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
+    if (minutes > -60) return format.format(minutes, "minute");
+    if (minutes > -60 * 24) return format.format(Math.round(minutes / 60), "hour");
+    return format.format(Math.round(minutes / 60 / 24), "day");
+}
+
 export class Controller implements vscode.Disposable {
     private state: ViewState;
     private readonly changed = new vscode.EventEmitter<ViewState>();
@@ -42,6 +51,9 @@ export class Controller implements vscode.Disposable {
         this.state = { screen: "home", level: this.level, home: null };
         context.subscriptions.push(
             vscode.workspace.onDidSaveTextDocument((doc) => this.markStale(doc)),
+            vscode.workspace.onDidChangeConfiguration((e) => {
+                if (e.affectsConfiguration("elio.language")) void this.changeLanguage();
+            }),
             this.changed,
             this.spotlight,
         );
@@ -49,6 +61,14 @@ export class Controller implements vscode.Disposable {
 
     get current(): ViewState {
         return this.state;
+    }
+
+    get language(): Language {
+        return pickLanguage(vscode.workspace.getConfiguration("elio").get("language", "auto"), vscode.env.language);
+    }
+
+    private get text(): Text["host"] {
+        return TEXT[this.language].host;
     }
 
     private get level(): Level {
@@ -69,8 +89,11 @@ export class Controller implements vscode.Disposable {
 
     async goHome(notice?: string): Promise<void> {
         this.running?.abort();
+        const run = (this.running = new AbortController());
         this.spotlight.clear();
-        this.set({ screen: "home", level: this.level, home: await this.describeRepo(), notice });
+        const home = await this.describeRepo();
+        // A tour asked for in the meantime wins, the home page must not cover it.
+        if (!run.signal.aborted) this.set({ screen: "home", level: this.level, home, notice });
     }
 
     private async describeRepo(): Promise<Home | null> {
@@ -99,14 +122,25 @@ export class Controller implements vscode.Disposable {
         else if (this.state.screen === "home") this.set({ ...this.state, level });
     }
 
+    private async changeLanguage(): Promise<void> {
+        if (this.state.screen === "tour" || this.state.screen === "loading") await this.explain(this.lastSource);
+        else if (this.state.screen === "home") await this.goHome();
+        else this.set(this.state);
+    }
+
     async pickCommit(): Promise<void> {
         const repo = await this.repo();
         if (!repo) return;
         const items = recentCommits(repo).then((list) =>
-            list.map((c) => ({ label: c.subject, description: `${c.sha}, ${c.when}`, detail: c.author, sha: c.sha })),
+            list.map((c) => ({
+                label: c.subject,
+                description: `${c.sha}, ${ago(c.at, this.language)}`,
+                detail: c.author,
+                sha: c.sha,
+            })),
         );
         const picked = await vscode.window.showQuickPick(items, {
-            placeHolder: "¿Qué commit quieres que te explique?",
+            placeHolder: this.text.pickCommit,
             matchOnDescription: true,
             matchOnDetail: true,
         });
@@ -119,29 +153,30 @@ export class Controller implements vscode.Disposable {
         const startedAt = Date.now();
         this.lastSource = source;
         this.spotlight.clear();
-        this.set({ screen: "loading", stage: "Leyendo los cambios", startedAt });
+        this.set({ screen: "loading", stage: this.text.reading, startedAt });
         try {
             const repo = await this.repo();
-            if (!repo) throw new Error("Abre una carpeta que esté en un repositorio de git.");
+            if (!repo) throw new Error(this.text.noRepo);
             const change = await loadChangeSet(repo, source);
             if (run.signal.aborted) return;
             if (!change.files.length) {
-                const onlyOmitted = "Solo han cambiado ficheros que no se explican (claves, generados o binarios).";
-                await this.goHome(change.omitted.length ? onlyOmitted : "No hay cambios que explicar aquí.");
+                await this.goHome(change.omitted.length ? this.text.onlyOmitted : this.text.nothing);
                 return;
             }
             const config = vscode.workspace.getConfiguration("elio");
             const model = config.get("model", "claude-sonnet-5-5");
             const useConversation = config.get("useConversation", true);
             const level = this.level;
-            const key = tourKey(change, level, model, useConversation);
+            const language = this.language;
+            const key = tourKey(change, level, language, model, useConversation);
             let tour = fresh ? null : await this.readCache(key);
             if (!tour) {
                 const prepared = await prepare(change, level, useConversation);
                 if (run.signal.aborted) return;
-                this.set({ screen: "loading", stage: "Preparando el recorrido", startedAt });
+                this.set({ screen: "loading", stage: this.text.preparing, startedAt });
                 const claudePath = config.get("claudePath", "");
-                tour = prepared.finish(await this.ask(prepared.prompt, { claudePath, model, signal: run.signal }));
+                const options = { claudePath, model, language, signal: run.signal };
+                tour = prepared.finish(await this.ask(prepared.prompt, options));
                 await this.writeCache(key, tour);
             }
             if (run.signal.aborted) return;
@@ -151,11 +186,8 @@ export class Controller implements vscode.Disposable {
         } catch (err) {
             if (err instanceof CancelledError || run.signal.aborted) return;
             const kind = err instanceof NotLoggedInError ? "login" : err instanceof ClaudeMissingError ? "missing" : "other";
-            this.set({
-                screen: "error",
-                kind,
-                message: kind === "login" ? "" : err instanceof Error ? err.message : String(err),
-            });
+            const message = err instanceof ElioError ? err.in(this.language) : err instanceof Error ? err.message : String(err);
+            this.set({ screen: "error", kind, message: kind === "login" ? "" : message });
         }
     }
 
@@ -168,9 +200,9 @@ export class Controller implements vscode.Disposable {
     }
 
     private describeSource(change: ChangeSet): string {
-        if (change.source.kind === "working") return "Cambios sin commit";
-        if (change.source.kind === "commit") return `Commit ${change.newRev!.slice(0, 9)}`;
-        return `Rama frente a ${change.source.base}`;
+        if (change.source.kind === "working") return this.text.fromWorking;
+        if (change.source.kind === "commit") return fill(this.text.fromCommit, { sha: change.newRev!.slice(0, 9) });
+        return fill(this.text.fromBranch, { base: change.source.base });
     }
 
     async go(index: number): Promise<void> {
@@ -199,12 +231,13 @@ export class Controller implements vscode.Disposable {
         try {
             await this.spotlight.show(this.change, place);
         } catch {
-            void vscode.window.showWarningMessage(`No se puede abrir ${place.path}. Puede que ya no exista.`);
+            void vscode.window.showWarningMessage(fill(this.text.cannotOpen, { path: place.path }));
         }
     }
 
     async compare(place: Place): Promise<void> {
-        if (this.change) await this.spotlight.compare(this.change, place);
+        const title = fill(this.text.compare, { file: path.posix.basename(place.path) });
+        if (this.change) await this.spotlight.compare(this.change, place, title);
     }
 
     /** Opens the login and carries on with the explanation by itself once there is a session. */
@@ -232,12 +265,7 @@ export class Controller implements vscode.Disposable {
                     return;
                 }
             }
-            if (waiting())
-                this.set({
-                    screen: "error",
-                    kind: "login",
-                    message: "El inicio de sesión no se ha completado. Vuelve a intentarlo.",
-                });
+            if (waiting()) this.set({ screen: "error", kind: "login", message: this.text.loginUnfinished });
         } finally {
             this.loginTerminal = null;
         }
@@ -245,7 +273,7 @@ export class Controller implements vscode.Disposable {
 
     openLogin(claudePath: string): vscode.Terminal {
         const terminal = vscode.window.createTerminal({
-            name: "Iniciar sesión en Claude",
+            name: this.text.loginTerminal,
             shellPath: locateClaude(claudePath),
             shellArgs: ["auth", "login"],
         });
