@@ -70,6 +70,9 @@ The engine (`src/core`) does not depend on VS Code and can be used from the term
 node out/cli.js --repo <folder> --commit <sha> --level simple|newcomer|expert --language en|es
 ```
 
+Packaging needs Node.js 22 or later. To release, set the new version in `package.json`, then publish a GitHub release tagged
+`v<version>`: [publish.yml](.github/workflows/publish.yml) tests, packages and publishes it to both stores without tokens.
+
 ## License
 
 [MIT](LICENSE)
