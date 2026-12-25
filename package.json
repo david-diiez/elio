@@ -2,7 +2,7 @@
     "name": "elio",
     "displayName": "Elio: code changes explained, step by step",
     "description": "Understand any code change, step by step: guided tours of your diffs with what changed, why, and what it connects to.",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "publisher": "david-diiez",
     "private": true,
     "license": "MIT",
